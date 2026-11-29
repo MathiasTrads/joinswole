@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Julefrokost-dysten – arrangør</title>
+<meta name="robots" content="noindex">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Kun for arrangøren</div>
+    <h1>Hvem har valgt hvad</h1>
+    <p>Denne side kræver admin-nøglen fra Supabase-opsætningen. Del ikke linket med nøglen.</p>
+  </div>
+</header>
+<main class="wrap">
+  <section class="panel">
+    <div class="row">
+      <input id="key" type="password" placeholder="Admin-nøgle" style="min-width:280px">
+      <button class="btn primary" id="login">Vis oversigt</button>
+    </div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <div id="content" style="display:none">
+    <section class="panel">
+      <h3 style="margin-top:0">Åbningstidspunkt</h3>
+      <div class="row">
+        <input id="opens" type="datetime-local">
+        <button class="btn ghost" id="saveOpen">Gem</button>
+        <button class="btn ghost" id="openNow">Åbn nu</button>
+        <span class="note" id="openNote"></span>
+      </div>
+    </section>
+    <section class="panel">
+      <h3 style="margin-top:0">Valg (<span id="n">0</span>)</h3>
+      <table><thead><tr><th>Navn</th><th>Ret</th><th>Kategori</th><th>Tidspunkt</th><th></th></tr></thead>
+      <tbody id="rows"></tbody></table>
+    </section>
+  </div>
+</main>
+<div class="modal" id="modal"><div class="box"><h3>Frigiv ret?</h3><p id="mText"></p>
+  <div class="actions"><button class="btn ghost" id="mNo">Fortryd</button><button class="btn primary" id="mYes">Frigiv</button></div></div></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const sb = supabase.createClient(JF_CONFIG.SUPABASE_URL, JF_CONFIG.SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt = t => new Date(t).toLocaleString("da-DK", { dateStyle: "medium", timeStyle: "medium", timeZone: "Europe/Copenhagen" });
+let key = ""; try { key = sessionStorage.getItem("jf_admin") || ""; } catch(e) {}
+$("key").value = key;
+
+async function load(){
+  key = $("key").value.trim();
+  const { data, error } = await sb.rpc("jf_admin_overview", { p_key: key });
+  if(error || !data.ok){ $("err").textContent = "Forkert nøgle eller ingen forbindelse."; $("err").classList.add("show"); $("content").style.display = "none"; return; }
+  try { sessionStorage.setItem("jf_admin", key); } catch(e) {}
+  $("err").classList.remove("show"); $("content").style.display = "";
+  const o = new Date(data.opens_at);
+  $("opens").value = new Date(o.getTime() - o.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  $("openNote").textContent = "Nu: " + fmt(data.opens_at);
+  $("n").textContent = data.claims.length;
+  $("rows").innerHTML = data.claims.map(c => `<tr><td>${esc(c.participant)}</td><td><b>${esc(c.dish)}</b></td><td>${esc(c.category)}</td>
+    <td>${fmt(c.claimed_at)}</td><td><button class="small-btn" data-dish="${esc(c.dish)}">Frigiv</button></td></tr>`).join("")
+    || `<tr><td colspan="5" class="note">Ingen har valgt endnu.</td></tr>`;
+}
+async function setOpen(date){
+  const { data } = await sb.rpc("jf_admin_set_open", { p_key: key, p_opens_at: date.toISOString() });
+  if(data && data.ok) load();
+}
+let pendingDish = null;
+$("rows").addEventListener("click", e => {
+  const b = e.target.closest("[data-dish]"); if(!b) return;
+  pendingDish = b.dataset.dish; $("mText").textContent = `"${pendingDish}" bliver ledig igen for alle.`; $("modal").classList.add("show");
+});
+$("mNo").onclick = () => { $("modal").classList.remove("show"); pendingDish = null; };
+$("mYes").onclick = async () => { $("modal").classList.remove("show"); await sb.rpc("jf_admin_release", { p_key: key, p_dish: pendingDish }); pendingDish = null; load(); };
+$("login").onclick = load;
+$("key").addEventListener("keydown", e => { if(e.key === "Enter") load(); });
+$("saveOpen").onclick = () => setOpen(new Date($("opens").value));
+$("openNow").onclick = () => setOpen(new Date());
+if(key) load();
+setInterval(() => { if($("content").style.display === "") load(); }, 10000);
+</script>
+</body>
+</html>

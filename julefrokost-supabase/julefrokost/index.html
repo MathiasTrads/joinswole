@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Julefrokost-dysten – vælg din ret</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Julefrokost 2026 · Den årlige dyst</div>
+    <h1>Hvem laver den bedste servering?</h1>
+    <p>Vælg den ret, du vil konkurrere med. Først til mølle – og ingen kan se, hvem der har taget hvad. Kun at retten er væk.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="panel">
+    <div class="status">
+      <div>
+        <h2 id="statusTitle">Henter…</h2>
+        <p id="statusText"></p>
+      </div>
+      <div id="statusRight"></div>
+    </div>
+    <div class="who" id="whoRow">
+      <label for="name">Dit navn</label>
+      <input id="name" placeholder="fx Mathias" autocomplete="name" maxlength="40">
+      <span class="note">Kun arrangøren kan se navnet – aldrig de andre deltagere.</span>
+    </div>
+    <div class="err" id="err"></div>
+  </section>
+
+  <section class="panel mine" id="mine">
+    <h2>Du har valgt</h2>
+    <div class="dish" id="mineDish"></div>
+    <p class="note">Hold det for dig selv. Retten er fjernet fra listen for alle andre. Dit valg huskes i denne browser.</p>
+  </section>
+
+  <div class="bar">
+    <h2>Retterne</h2>
+    <div class="progress"><span id="countLeft"></span><div class="meter"><i id="meter"></i></div></div>
+  </div>
+  <div id="menu" class="locked"></div>
+</main>
+
+<div class="modal" id="modal" role="dialog" aria-modal="true">
+  <div class="box">
+    <h3 id="mTitle"></h3>
+    <p>Vil du låse denne ret? Du kan ikke skifte bagefter, og retten forsvinder fra listen for alle andre.</p>
+    <div class="actions">
+      <button class="btn ghost" id="mCancel">Fortryd</button>
+      <button class="btn primary" id="mOk">Ja, den er min</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.JF_CONFIG;
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+// Browserens hemmelige token – bruges til "én ret pr. person" og til at vise dit eget valg.
+function store(k, v){ try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k, v); }catch(e){ return null; } }
+let token = store("jf_token");
+if(!token){ token = crypto.randomUUID(); store("jf_token", token); }
+$("name").value = store("jf_name") || "";
+$("name").addEventListener("input", () => store("jf_name", $("name").value));
+
+let dishes = [], opensAt = null, clockOffset = 0, mine = null, wasLive = null;
+const serverNow = () => Date.now() + clockOffset;
+const isLive = () => opensAt !== null && serverNow() >= opensAt;
+
+const ERR = {
+  not_open: "Listen er ikke åben endnu.",
+  bad_name: "Skriv dit navn (2–40 tegn).",
+  already_claimed: "Du har allerede valgt en ret fra denne browser.",
+  name_taken: "Det navn har allerede valgt en ret. Brug evt. også efternavn.",
+  dish_taken: "Øv – nogen nåede den lige før dig! Vælg en anden."
+};
+
+async function loadStatus(){
+  const t0 = Date.now();
+  const { data, error } = await sb.rpc("jf_status");
+  if(error) return showErr("Kunne ikke kontakte serveren. Prøv at genindlæse siden.");
+  const t1 = Date.now();
+  opensAt = new Date(data.opens_at).getTime();
+  clockOffset = new Date(data.now).getTime() - (t0 + t1) / 2;
+}
+async function loadDishes(){
+  const { data, error } = await sb.from("jf_dishes").select("id,category,name,description,sort,taken").order("sort");
+  if(error) return showErr("Kunne ikke hente retterne.");
+  dishes = data; render();
+}
+async function loadMine(){
+  const { data } = await sb.rpc("jf_my_claim", { p_token: token });
+  mine = data && data.dish ? data.dish : null;
+  render();
+}
+
+function render(){
+  const live = isLive();
+  $("menu").classList.toggle("locked", !live);
+  const cats = [...new Set(dishes.map(d => d.category))];
+  $("menu").innerHTML = cats.map(c => `
+    <div class="cat"><h3>${esc(c)}</h3><div class="grid">
+      ${dishes.filter(d => d.category === c).map(d => {
+        const chosen = mine === d.name, taken = d.taken && !chosen;
+        const dis = !live || taken || !!mine;
+        return `<button class="item ${taken?'taken':''} ${chosen?'chosen':''}" data-id="${d.id}" data-n="${esc(d.name)}" ${dis?'disabled':''}>
+          <span class="n">${esc(d.name)}</span><span class="d">${esc(d.description)}</span></button>`;
+      }).join("")}
+    </div></div>`).join("");
+  const takenCount = dishes.filter(d => d.taken).length;
+  $("countLeft").textContent = `${dishes.length - takenCount} af ${dishes.length} retter ledige`;
+  $("meter").style.width = dishes.length ? (takenCount / dishes.length * 100) + "%" : "0";
+  $("mine").classList.toggle("show", !!mine);
+  $("mineDish").textContent = mine || "";
+  $("whoRow").style.display = mine ? "none" : "";
+}
+
+function renderStatus(){
+  if(opensAt === null) return;
+  const live = isLive();
+  const when = new Date(opensAt).toLocaleString("da-DK", {weekday:"long", day:"numeric", month:"long", hour:"2-digit", minute:"2-digit", timeZone:"Europe/Copenhagen"});
+  if(live){
+    $("statusTitle").textContent = mine ? "Du er med i dysten!" : "Listen er åben!";
+    $("statusText").textContent = mine ? "Held og lykke med serveringen." : "Vælg hurtigt – retterne forsvinder live, efterhånden som de andre vælger.";
+    $("statusRight").innerHTML = `<span class="live-badge"><i></i>LIVE</span>`;
+  } else {
+    let s = Math.max(0, Math.floor((opensAt - serverNow()) / 1000));
+    const d = Math.floor(s/86400); s %= 86400; const h = Math.floor(s/3600); s %= 3600; const m = Math.floor(s/60); s %= 60;
+    $("statusTitle").textContent = "Listen åbner snart";
+    $("statusText").textContent = `Retterne kan vælges fra ${when}. Hold siden åben – den låser selv op.`;
+    $("statusRight").innerHTML = `<div class="countdown">${[[d,"dage"],[h,"timer"],[m,"min"],[s,"sek"]]
+      .map(([v,l]) => `<div class="cd"><b>${String(v).padStart(2,"0")}</b><span>${l}</span></div>`).join("")}</div>`;
+  }
+  if(live !== wasLive){
+    if(wasLive === false && live){ toast("Listen er gået live – først til mølle!"); loadDishes(); }
+    wasLive = live; render();
+  }
+}
+
+// Valg
+let pending = null;
+$("menu").addEventListener("click", e => {
+  const b = e.target.closest(".item"); if(!b || b.disabled) return;
+  if($("name").value.trim().length < 2){ $("name").focus(); toast("Skriv dit navn først"); return; }
+  pending = { id: Number(b.dataset.id), name: b.dataset.n };
+  $("mTitle").textContent = pending.name;
+  $("modal").classList.add("show");
+});
+$("mCancel").onclick = () => { $("modal").classList.remove("show"); pending = null; };
+$("mOk").onclick = async () => {
+  $("modal").classList.remove("show");
+  if(!pending) return;
+  $("mOk").disabled = true;
+  const { data, error } = await sb.rpc("jf_claim", { p_dish_id: pending.id, p_name: $("name").value.trim(), p_token: token });
+  $("mOk").disabled = false; pending = null;
+  if(error){ toast("Noget gik galt – prøv igen."); return; }
+  if(!data.ok){ toast(ERR[data.error] || "Det gik ikke."); if(data.error === "already_claimed") loadMine(); loadDishes(); return; }
+  mine = data.dish; hideErr(); await loadDishes(); renderStatus();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+// Live-opdatering: retter forsvinder for alle, så snart de er valgt.
+sb.channel("jf_dishes").on("postgres_changes", { event: "UPDATE", schema: "public", table: "jf_dishes" }, p => {
+  const d = dishes.find(x => x.id === p.new.id);
+  if(d){ d.taken = p.new.taken; render();
+    if(p.new.taken){ const el = document.querySelector(`.item[data-id="${p.new.id}"]`); if(el) el.classList.add("gone"); } }
+}).subscribe();
+setInterval(() => { if(isLive()) loadDishes(); }, 15000); // sikkerhedsnet hvis realtime falder ud
+setInterval(loadStatus, 60000);                            // hvis arrangøren flytter tidspunktet
+
+function showErr(t){ $("err").textContent = t; $("err").classList.add("show"); }
+function hideErr(){ $("err").classList.remove("show"); }
+let tt; function toast(t){ $("toast").textContent = t; $("toast").classList.add("show"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("show"), 2800); }
+
+(async () => {
+  await loadStatus(); await Promise.all([loadDishes(), loadMine()]);
+  renderStatus(); setInterval(renderStatus, 1000);
+})();
+</script>
+</body>
+</html>
