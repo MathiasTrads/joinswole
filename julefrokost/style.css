@@ -54,11 +54,12 @@
   .item .d{font-size:12.5px;color:var(--muted)}
   .item:disabled{cursor:not-allowed}
   .locked .item{filter:grayscale(.6);opacity:.55}
-  .item.taken{opacity:.4;text-decoration:line-through;background:#f1ece1}
-  .item.taken::after{content:"Taget";position:absolute;top:10px;right:10px;font-size:11px;text-decoration:none;
+  .item.taken{background:#f1ece1;border-color:#e4dccb;overflow:hidden}
+  .item.taken .n,.item.taken .d{filter:blur(5px);opacity:.6;user-select:none;transition:filter .5s}
+  .item.taken::after{content:"🔒 Taget";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-weight:600;font-size:11px;text-decoration:none;
     background:#ddd5c4;color:#5c5446;border-radius:99px;padding:2px 8px}
   .item.chosen{border:2px solid var(--gold);background:#fff7e0;opacity:1;text-decoration:none}
-  .item.chosen::after{content:"Din ret";background:var(--gold);color:#fff}
+  .item.chosen::after{content:"✓ Din madder";display:block;width:fit-content;margin-top:8px;font-size:11px;font-weight:600;background:var(--gold);color:#fff;border-radius:99px;padding:2px 8px}
   .item.gone{animation:gone .6s ease}
   @keyframes gone{0%{background:#ffe1dd}100%{}}
 

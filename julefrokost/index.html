@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Julefrokost-dysten – vælg din ret</title>
+<title>Rundtenom Mesterskabet 2026 – vælg din madder</title>
 <meta name="robots" content="noindex">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -12,9 +12,9 @@
 <body>
 <header>
   <div class="wrap">
-    <div class="eyebrow">Julefrokost 2026 · Den årlige dyst</div>
-    <h1>Hvem laver den bedste servering?</h1>
-    <p>Vælg den ret, du vil konkurrere med. Først til mølle – og ingen kan se, hvem der har taget hvad. Kun at retten er væk.</p>
+    <div class="eyebrow">Rundtenom Mesterskabet 2026</div>
+    <h1>Hvem smører den bedste halve rundtenom?</h1>
+    <p>Vælg det halve stykke smørrebrød, du vil smøre til Rundtenom Mesterskabet. Først til mølle – og ingen kan se, hvem der har taget hvad. Kun at madden er optaget.</p>
   </div>
 </header>
 
@@ -38,11 +38,11 @@
   <section class="panel mine" id="mine">
     <h2>Du har valgt</h2>
     <div class="dish" id="mineDish"></div>
-    <p class="note">Hold det for dig selv. Retten er fjernet fra listen for alle andre. Dit valg huskes i denne browser.</p>
+    <p class="note">Hold det for dig selv. Madden er låst for alle andre. Dit valg huskes i denne browser.</p>
   </section>
 
   <div class="bar">
-    <h2>Retterne</h2>
+    <h2>Smørrebrødet</h2>
     <div class="progress"><span id="countLeft"></span><div class="meter"><i id="meter"></i></div></div>
   </div>
   <div id="menu" class="locked"></div>
@@ -51,7 +51,7 @@
 <div class="modal" id="modal" role="dialog" aria-modal="true">
   <div class="box">
     <h3 id="mTitle"></h3>
-    <p>Vil du låse denne ret? Du kan ikke skifte bagefter, og retten forsvinder fra listen for alle andre.</p>
+    <p>Vil du låse dette rundtenom? Du kan ikke skifte bagefter, og det bliver låst for alle andre.</p>
     <div class="actions">
       <button class="btn ghost" id="mCancel">Fortryd</button>
       <button class="btn primary" id="mOk">Ja, den er min</button>
@@ -82,8 +82,8 @@ const isLive = () => opensAt !== null && serverNow() >= opensAt;
 const ERR = {
   not_open: "Listen er ikke åben endnu.",
   bad_name: "Skriv dit navn (2–40 tegn).",
-  already_claimed: "Du har allerede valgt en ret fra denne browser.",
-  name_taken: "Det navn har allerede valgt en ret. Brug evt. også efternavn.",
+  already_claimed: "Du har allerede valgt en madder fra denne browser.",
+  name_taken: "Det navn har allerede valgt en madder. Brug evt. også efternavn.",
   dish_taken: "Øv – nogen nåede den lige før dig! Vælg en anden."
 };
 
@@ -97,7 +97,7 @@ async function loadStatus(){
 }
 async function loadDishes(){
   const { data, error } = await sb.from("jf_dishes").select("id,category,name,description,sort,taken").order("sort");
-  if(error) return showErr("Kunne ikke hente retterne.");
+  if(error) return showErr("Kunne ikke hente smørrebrødet.");
   dishes = data; render();
 }
 async function loadMine(){
@@ -120,7 +120,7 @@ function render(){
       }).join("")}
     </div></div>`).join("");
   const takenCount = dishes.filter(d => d.taken).length;
-  $("countLeft").textContent = `${dishes.length - takenCount} af ${dishes.length} retter ledige`;
+  $("countLeft").textContent = `${dishes.length - takenCount} af ${dishes.length} stykker ledige`;
   $("meter").style.width = dishes.length ? (takenCount / dishes.length * 100) + "%" : "0";
   $("mine").classList.toggle("show", !!mine);
   $("mineDish").textContent = mine || "";
@@ -132,14 +132,14 @@ function renderStatus(){
   const live = isLive();
   const when = new Date(opensAt).toLocaleString("da-DK", {weekday:"long", day:"numeric", month:"long", hour:"2-digit", minute:"2-digit", timeZone:"Europe/Copenhagen"});
   if(live){
-    $("statusTitle").textContent = mine ? "Du er med i dysten!" : "Listen er åben!";
-    $("statusText").textContent = mine ? "Held og lykke med serveringen." : "Vælg hurtigt – retterne forsvinder live, efterhånden som de andre vælger.";
+    $("statusTitle").textContent = mine ? "Du er med i mesterskabet!" : "Listen er åben!";
+    $("statusText").textContent = mine ? "Held og lykke med smørringen." : "Vælg hurtigt – madderne bliver låst live, efterhånden som de andre vælger.";
     $("statusRight").innerHTML = `<span class="live-badge"><i></i>LIVE</span>`;
   } else {
     let s = Math.max(0, Math.floor((opensAt - serverNow()) / 1000));
     const d = Math.floor(s/86400); s %= 86400; const h = Math.floor(s/3600); s %= 3600; const m = Math.floor(s/60); s %= 60;
     $("statusTitle").textContent = "Listen åbner snart";
-    $("statusText").textContent = `Retterne kan vælges fra ${when}. Hold siden åben – den låser selv op.`;
+    $("statusText").textContent = `Madderne kan vælges fra ${when}. Hold siden åben – den låser selv op.`;
     $("statusRight").innerHTML = `<div class="countdown">${[[d,"dage"],[h,"timer"],[m,"min"],[s,"sek"]]
       .map(([v,l]) => `<div class="cd"><b>${String(v).padStart(2,"0")}</b><span>${l}</span></div>`).join("")}</div>`;
   }

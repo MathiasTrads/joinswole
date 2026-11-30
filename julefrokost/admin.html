@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Julefrokost-dysten – arrangør</title>
+<title>Rundtenom Mesterskabet 2026 – arrangør</title>
 <meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
@@ -11,7 +11,7 @@
 <body>
 <header>
   <div class="wrap">
-    <div class="eyebrow">Kun for arrangøren</div>
+    <div class="eyebrow">Rundtenom Mesterskabet 2026 · Kun for arrangøren</div>
     <h1>Hvem har valgt hvad</h1>
     <p>Denne side kræver admin-nøglen fra Supabase-opsætningen. Del ikke linket med nøglen.</p>
   </div>
@@ -37,12 +37,12 @@
     </section>
     <section class="panel">
       <h3 style="margin-top:0">Valg (<span id="n">0</span>)</h3>
-      <table><thead><tr><th>Navn</th><th>Ret</th><th>Kategori</th><th>Tidspunkt</th><th></th></tr></thead>
+      <table><thead><tr><th>Navn</th><th>Madder</th><th>Kategori</th><th>Tidspunkt</th><th></th></tr></thead>
       <tbody id="rows"></tbody></table>
     </section>
   </div>
 </main>
-<div class="modal" id="modal"><div class="box"><h3>Frigiv ret?</h3><p id="mText"></p>
+<div class="modal" id="modal"><div class="box"><h3>Frigiv madder?</h3><p id="mText"></p>
   <div class="actions"><button class="btn ghost" id="mNo">Fortryd</button><button class="btn primary" id="mYes">Frigiv</button></div></div></div>
 
 <script src="config.js"></script>
@@ -62,16 +62,23 @@ async function load(){
   try { sessionStorage.setItem("jf_admin", key); } catch(e) {}
   $("err").classList.remove("show"); $("content").style.display = "";
   const o = new Date(data.opens_at);
-  $("opens").value = new Date(o.getTime() - o.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  if(!editing) $("opens").value = new Date(o.getTime() - o.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   $("openNote").textContent = "Nu: " + fmt(data.opens_at);
   $("n").textContent = data.claims.length;
   $("rows").innerHTML = data.claims.map(c => `<tr><td>${esc(c.participant)}</td><td><b>${esc(c.dish)}</b></td><td>${esc(c.category)}</td>
     <td>${fmt(c.claimed_at)}</td><td><button class="small-btn" data-dish="${esc(c.dish)}">Frigiv</button></td></tr>`).join("")
     || `<tr><td colspan="5" class="note">Ingen har valgt endnu.</td></tr>`;
 }
+// Mens du retter tidspunktet, må den automatiske opdatering ikke overskrive feltet.
+let editing = false;
+$("opens").addEventListener("focus", () => { editing = true; });
+$("opens").addEventListener("input", () => { editing = true; });
 async function setOpen(date){
-  const { data } = await sb.rpc("jf_admin_set_open", { p_key: key, p_opens_at: date.toISOString() });
-  if(data && data.ok) load();
+  if(isNaN(date.getTime())){ $("openNote").textContent = "Udfyld både dato og klokkeslæt."; return; }
+  const { data, error } = await sb.rpc("jf_admin_set_open", { p_key: key, p_opens_at: date.toISOString() });
+  if(error || !data || !data.ok){ $("openNote").textContent = "Kunne ikke gemme – prøv igen."; return; }
+  editing = false; await load();
+  $("openNote").textContent = "Gemt ✓ – åbner " + fmt(date);
 }
 let pendingDish = null;
 $("rows").addEventListener("click", e => {
