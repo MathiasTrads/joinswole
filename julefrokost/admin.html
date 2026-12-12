@@ -27,6 +27,19 @@
 
   <div id="content" style="display:none">
     <section class="panel">
+      <div class="row" style="justify-content:space-between">
+        <h3 style="margin:0">Afstemning <span class="note" id="voteState"></span></h3>
+        <div class="row">
+          <button class="btn primary" id="voteToggle">Åbn afstemningen</button>
+        </div>
+      </div>
+      <p class="note">Deltagerne stemmer på <b>joinswole.com/julefrokost/stem.html</b>. Resultatet ses kun her.</p>
+      <table><thead><tr><th>#</th><th>Rundtenom</th><th>Lavet af</th><th>Snit (af 15)</th><th>Præs.</th><th>Fortolk.</th><th>Smag</th><th>Stemmer</th></tr></thead>
+      <tbody id="results"></tbody></table>
+      <h4 style="margin:20px 0 6px">Har stemt (<span id="nv">0</span>)</h4>
+      <table><tbody id="voters"></tbody></table>
+    </section>
+    <section class="panel">
       <h3 style="margin-top:0">Åbningstidspunkt</h3>
       <div class="row">
         <input id="opens" type="datetime-local">
@@ -42,7 +55,7 @@
     </section>
   </div>
 </main>
-<div class="modal" id="modal"><div class="box"><h3>Frigiv madder?</h3><p id="mText"></p>
+<div class="modal" id="modal"><div class="box"><h3 id="mTitle">Frigiv madder?</h3><p id="mText"></p>
   <div class="actions"><button class="btn ghost" id="mNo">Fortryd</button><button class="btn primary" id="mYes">Frigiv</button></div></div></div>
 
 <script src="config.js"></script>
@@ -68,7 +81,27 @@ async function load(){
   $("rows").innerHTML = data.claims.map(c => `<tr><td>${esc(c.participant)}</td><td><b>${esc(c.dish)}</b></td><td>${esc(c.category)}</td>
     <td>${fmt(c.claimed_at)}</td><td><button class="small-btn" data-dish="${esc(c.dish)}">Frigiv</button></td></tr>`).join("")
     || `<tr><td colspan="5" class="note">Ingen har valgt endnu.</td></tr>`;
+  loadResults();
 }
+let votesOpen = false;
+async function loadResults(){
+  const { data, error } = await sb.rpc("jf_admin_results", { p_key: key });
+  if(error || !data || !data.ok) return;
+  votesOpen = data.votes_open;
+  $("voteState").textContent = votesOpen ? "· åben" : "· lukket";
+  $("voteToggle").textContent = votesOpen ? "Luk afstemningen" : "Åbn afstemningen";
+  $("voteToggle").className = "btn " + (votesOpen ? "ghost" : "primary");
+  const num = x => x === null || x === undefined ? "–" : Number(x).toLocaleString("da-DK", { maximumFractionDigits: 2 });
+  $("results").innerHTML = data.results.map((r, i) => `<tr><td>${r.avg_total !== null ? (i === 0 ? "🏆" : i + 1) : ""}</td>
+    <td><b>${esc(r.dish)}</b> <span class="note">(nr. ${r.n})</span></td><td>${esc(r.maker || "–")}</td>
+    <td><b>${num(r.avg_total)}</b></td><td>${num(r.presentation)}</td><td>${num(r.interpretation)}</td><td>${num(r.taste)}</td>
+    <td>${r.complete_votes}</td></tr>`).join("");
+  $("nv").textContent = data.voters.length;
+  $("voters").innerHTML = data.voters.map(v => `<tr><td>${esc(v.name)}</td><td>${v.done} af ${data.total_items} bedømt</td>
+    <td style="text-align:right"><button class="small-btn" data-voter="${esc(v.name)}">Frigiv navn</button></td></tr>`).join("")
+    || `<tr><td class="note">Ingen har stemt endnu.</td></tr>`;
+}
+$("voteToggle").onclick = async () => { await sb.rpc("jf_admin_set_voting", { p_key: key, p_open: !votesOpen }); loadResults(); };
 // Mens du retter tidspunktet, må den automatiske opdatering ikke overskrive feltet.
 let editing = false;
 $("opens").addEventListener("focus", () => { editing = true; });
@@ -80,13 +113,18 @@ async function setOpen(date){
   editing = false; await load();
   $("openNote").textContent = "Gemt ✓ – åbner " + fmt(date);
 }
-let pendingDish = null;
+let pendingAction = null;
+function confirmModal(title, text, action){ $("mTitle").textContent = title; $("mText").textContent = text; pendingAction = action; $("modal").classList.add("show"); }
 $("rows").addEventListener("click", e => {
-  const b = e.target.closest("[data-dish]"); if(!b) return;
-  pendingDish = b.dataset.dish; $("mText").textContent = `"${pendingDish}" bliver ledig igen for alle.`; $("modal").classList.add("show");
+  const b = e.target.closest("[data-dish]"); if(!b) return; const dish = b.dataset.dish;
+  confirmModal("Frigiv madder?", `"${dish}" bliver ledig igen for alle.`, () => sb.rpc("jf_admin_release", { p_key: key, p_dish: dish }));
 });
-$("mNo").onclick = () => { $("modal").classList.remove("show"); pendingDish = null; };
-$("mYes").onclick = async () => { $("modal").classList.remove("show"); await sb.rpc("jf_admin_release", { p_key: key, p_dish: pendingDish }); pendingDish = null; load(); };
+$("voters").addEventListener("click", e => {
+  const b = e.target.closest("[data-voter]"); if(!b) return; const name = b.dataset.voter;
+  confirmModal("Frigiv navn?", `${name}s stemmer bliver slettet, og navnet kan bruges igen fra en anden telefon/computer.`, () => sb.rpc("jf_admin_reset_voter", { p_key: key, p_name: name }));
+});
+$("mNo").onclick = () => { $("modal").classList.remove("show"); pendingAction = null; };
+$("mYes").onclick = async () => { $("modal").classList.remove("show"); if(pendingAction) await pendingAction(); pendingAction = null; load(); };
 $("login").onclick = load;
 $("key").addEventListener("keydown", e => { if(e.key === "Enter") load(); });
 $("saveOpen").onclick = () => setOpen(new Date($("opens").value));

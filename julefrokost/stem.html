@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rundtenom Mesterskabet 2026 – afgiv din stemme</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  .login{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+  .login input{font:inherit;font-size:16px;padding:11px 13px;border:1px solid var(--line);border-radius:8px;background:#fff;flex:1;min-width:200px}
+  .hello{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+  .hello h2{margin:0}
+  .linkbtn{font:inherit;font-size:13px;background:none;border:0;color:var(--muted);text-decoration:underline;cursor:pointer;padding:0}
+  .vote{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-top:14px}
+  .vote.done{border-color:#b9d8c5}
+  .vhead{display:flex;align-items:baseline;gap:12px;margin-bottom:12px}
+  .vhead .num{font-family:Fraunces,serif;font-weight:800;font-size:28px;color:var(--red);line-height:1;min-width:26px}
+  .vhead h3{font-family:Fraunces,serif;margin:0;font-size:21px}
+  .vhead .sub{font-size:13px;color:var(--muted)}
+  .vhead .sum{margin-left:auto;text-align:right;font-size:12px;color:var(--muted);white-space:nowrap}
+  .vhead .sum b{display:block;font-family:Fraunces,serif;font-size:22px;color:var(--ink)}
+  .crit{display:grid;grid-template-columns:120px 1fr;align-items:center;gap:10px;padding:7px 0;border-top:1px dashed var(--line)}
+  .crit label{font-weight:600;font-size:14px}
+  .crit label small{display:block;font-weight:400;color:var(--muted);font-size:11.5px}
+  .scale{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .scale button{font:inherit;font-weight:600;font-size:16px;height:42px;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);cursor:pointer}
+  .scale button:hover:not(:disabled){border-color:var(--red)}
+  .scale button.on{background:var(--red);border-color:var(--red);color:#fff}
+  .scale button:disabled{cursor:not-allowed;opacity:.6}
+  .saved{font-size:12px;color:var(--green);height:16px;margin-top:6px;text-align:right}
+  .sticky{position:sticky;bottom:0;background:linear-gradient(transparent,var(--bg) 30%);padding:24px 0 14px;margin-top:8px}
+  .sticky .panel{margin:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px}
+  @media (max-width:520px){.crit{grid-template-columns:1fr}.vhead h3{font-size:19px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="eyebrow">Rundtenom Mesterskabet 2026</div>
+    <h1>Stemmeseddel</h1>
+    <p>Giv hvert halve rundtenom 1–5 point for præsentation, fortolkning og smag. Dine stemmer gemmes, så snart du trykker, og du kan rette dem, indtil afstemningen lukker.</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="panel" id="loginPanel">
+    <h2 style="font-family:Fraunces,serif;margin:0 0 4px">Hvem er du?</h2>
+    <p class="note" style="margin:0">Skriv dit navn for at stemme. Navnet låses til denne telefon/computer, så ingen andre kan stemme i dit navn.</p>
+    <form class="login" id="loginForm">
+      <input id="name" placeholder="Dit navn" autocomplete="name" maxlength="40">
+      <button class="btn primary" type="submit">Fortsæt</button>
+    </form>
+    <div class="err" id="err"></div>
+  </section>
+
+  <section class="panel" id="helloPanel" style="display:none">
+    <div class="hello">
+      <h2 style="font-family:Fraunces,serif">Hej, <span id="helloName"></span></h2>
+      <button class="linkbtn" id="logout">Ikke dig? Skift navn</button>
+    </div>
+    <p class="note" id="statusNote" style="margin:6px 0 0"></p>
+  </section>
+
+  <div id="ballot"></div>
+
+  <div class="sticky" id="sticky" style="display:none">
+    <div class="panel"><span id="progress"></span><span class="note">Gemmes automatisk</span></div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const sb = supabase.createClient(JF_CONFIG.SUPABASE_URL, JF_CONFIG.SUPABASE_ANON_KEY);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function store(k, v){ try{ if(v === undefined) return localStorage.getItem(k); if(v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }catch(e){ return null; } }
+
+const CRITS = [
+  ["presentation", "Præsentation", "Hvordan ser den ud?"],
+  ["interpretation", "Fortolkning", "Klassiker eller twist?"],
+  ["taste", "Smag", "Den vigtigste"]
+];
+let token = store("jf_token"); if(!token){ token = crypto.randomUUID(); store("jf_token", token); }
+let me = null, items = [], votes = {}, open = false;
+
+const ERR = {
+  bad_name: "Skriv dit navn (2–40 tegn).",
+  name_in_use: "Det navn er allerede brugt på en anden telefon/computer. Brug den, eller bed arrangøren om at frigive navnet.",
+  closed: "Afstemningen er lukket.",
+  not_logged_in: "Du er ikke logget ind – skriv dit navn igen.",
+};
+
+async function loadBallot(){
+  const { data, error } = await sb.rpc("jf_ballot");
+  if(error) { toast("Kunne ikke hente stemmesedlen."); return; }
+  const changed = open !== data.votes_open || items.length !== data.items.length;
+  open = data.votes_open; items = data.items;
+  if(changed) render();
+}
+
+async function login(name){
+  const { data, error } = await sb.rpc("jf_vote_login", { p_name: name, p_token: token });
+  if(error){ showErr("Kunne ikke kontakte serveren. Prøv igen."); return false; }
+  if(!data.ok){ showErr(ERR[data.error] || "Det gik ikke."); return false; }
+  me = data.name; store("jf_voter", me);
+  votes = {}; for(const v of data.votes) votes[v.dish_id] = v;
+  $("err").classList.remove("show");
+  $("loginPanel").style.display = "none"; $("helloPanel").style.display = "";
+  $("helloName").textContent = me;
+  render(); return true;
+}
+
+function render(){
+  if(!me){ $("ballot").innerHTML = ""; $("sticky").style.display = "none"; return; }
+  $("statusNote").textContent = open
+    ? "Afstemningen er åben. Tryk på et tal for at give point – du kan rette, indtil den lukker."
+    : "Afstemningen er ikke åben lige nu. Siden opdaterer selv, når arrangøren åbner den.";
+  $("ballot").innerHTML = items.map(it => {
+    const v = votes[it.id] || {};
+    const done = CRITS.every(([k]) => v[k]);
+    const sum = CRITS.reduce((s, [k]) => s + (v[k] || 0), 0);
+    return `<section class="vote ${done ? "done" : ""}" data-id="${it.id}">
+      <div class="vhead"><span class="num">${it.n}</span>
+        <div><h3>${esc(it.name)}</h3><div class="sub">${esc(it.description)}</div></div>
+        <div class="sum"><b>${sum || "–"}</b>af 15</div></div>
+      ${CRITS.map(([k, label, hint]) => `<div class="crit"><label>${label}<small>${hint}</small></label>
+        <div class="scale">${[1,2,3,4,5].map(n => `<button data-k="${k}" data-v="${n}" class="${v[k] === n ? "on" : ""}" ${open ? "" : "disabled"} aria-label="${label} ${n}">${n}</button>`).join("")}</div></div>`).join("")}
+      <div class="saved"></div>
+    </section>`;
+  }).join("");
+  const doneCount = items.filter(it => CRITS.every(([k]) => (votes[it.id] || {})[k])).length;
+  $("progress").innerHTML = `<b>${doneCount} af ${items.length}</b> bedømt${doneCount === items.length && items.length ? " – tak for din stemme! 🏆" : ""}`;
+  $("sticky").style.display = items.length ? "" : "none";
+}
+
+$("ballot").addEventListener("click", async e => {
+  const b = e.target.closest(".scale button"); if(!b || b.disabled) return;
+  const card = b.closest(".vote"), id = Number(card.dataset.id), k = b.dataset.k, n = Number(b.dataset.v);
+  const prev = (votes[id] || {})[k];
+  votes[id] = { ...(votes[id] || {}), [k]: n }; render();
+  const { data, error } = await sb.rpc("jf_vote_save", { p_name: me, p_token: token, p_dish_id: id, p_field: k, p_value: n });
+  const saved = document.querySelector(`.vote[data-id="${id}"] .saved`);
+  if(error || !data.ok){
+    votes[id][k] = prev; render();
+    toast(error ? "Ikke gemt – tjek forbindelsen og prøv igen." : (ERR[data.error] || "Ikke gemt."));
+    if(data && data.error === "closed") loadBallot();
+    return;
+  }
+  if(saved){ saved.textContent = "Gemt ✓"; setTimeout(() => { saved.textContent = ""; }, 1500); }
+});
+
+$("loginForm").addEventListener("submit", e => { e.preventDefault(); login($("name").value.trim()); });
+$("logout").onclick = () => {
+  me = null; store("jf_voter", null); votes = {};
+  $("helloPanel").style.display = "none"; $("loginPanel").style.display = ""; $("name").value = ""; render();
+};
+function showErr(t){ $("err").textContent = t; $("err").classList.add("show"); }
+let tt; function toast(t){ $("toast").textContent = t; $("toast").classList.add("show"); clearTimeout(tt); tt = setTimeout(() => $("toast").classList.remove("show"), 2800); }
+
+(async () => {
+  await loadBallot();
+  const saved = store("jf_voter");
+  if(saved){ $("name").value = saved; await login(saved); }
+  setInterval(loadBallot, 10000);
+})();
+</script>
+</body>
+</html>
